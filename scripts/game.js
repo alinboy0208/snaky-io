@@ -1,124 +1,125 @@
-import { drawGame } from "./draw.js";
+import { generateObstacles } from "./map.js";
+import { renderFrame } from "./draw.js";
 
 const canvas = document.getElementById("canvas");
 const ctx = canvas.getContext("2d");
 const counterEl = document.getElementById("counter");
+const btnClassic = document.getElementById("btn-classic");
+const btnObstacles = document.getElementById("btn-obstacles");
 
-const TILE = 20; // Kích thước mỗi ô: 20px -> lưới 20x20 ô
+const TILE = 20;
 const GRID = canvas.width / TILE;
+const STEP_MS = 110;
 
-let snake = [];
+let state = {
+  snake: [],
+  prevSnake: [],
+  apple: { x: 10, y: 10 },
+  obstacles: [],
+  isGameOver: false,
+};
+
 let dir = { x: 1, y: 0 };
 let nextDir = { x: 1, y: 0 };
-let apple = { x: 10, y: 10 };
-let obstacles = [];
 let score = 0;
-let mode = "classic"; // "classic" (không vật cản) hoặc "obstacles" (có vật cản)
-let isGameOver = false;
-let loopTimer = null;
+let mode = "classic";
+let lastStepTime = 0;
 
-// Khởi tạo / Reset game theo chế độ
 function startGame(selectedMode) {
   mode = selectedMode;
-  snake = [
+  btnClassic.classList.toggle("active", mode === "classic");
+  btnObstacles.classList.toggle("active", mode === "obstacles");
+
+  const initialSnake = [
     { x: 5, y: 10 },
     { x: 4, y: 10 },
     { x: 3, y: 10 },
   ];
+
+  state = {
+    snake: initialSnake,
+    prevSnake: initialSnake.map((s) => ({ ...s })),
+    apple: { x: 12, y: 10 },
+    obstacles: mode === "obstacles" ? generateObstacles(GRID, initialSnake, 10) : [],
+    isGameOver: false,
+  };
+
   dir = { x: 1, y: 0 };
   nextDir = { x: 1, y: 0 };
   score = 0;
-  isGameOver = false;
   counterEl.textContent = "Score: 0";
-
-  // Sinh 8 vật cản ngẫu nhiên nếu ở chế độ 2
-  obstacles = [];
-  if (mode === "obstacles") {
-    while (obstacles.length < 8) {
-      const pos = randomCell();
-      // Tránh sinh vật cản đè lên rắn lúc mới bắt đầu
-      const nearSnake = snake.some((s) => Math.abs(s.x - pos.x) < 4 && s.y === pos.y);
-      if (!nearSnake && !isOccupied(pos.x, pos.y)) {
-        obstacles.push(pos);
-      }
-    }
-  }
-
   spawnApple();
-
-  clearInterval(loopTimer);
-  loopTimer = setInterval(update, 110); // Tốc độ game: 110ms / bước
-}
-
-function randomCell() {
-  return {
-    x: Math.floor(Math.random() * GRID),
-    y: Math.floor(Math.random() * GRID),
-  };
-}
-
-function isOccupied(x, y) {
-  const hitSnake = snake.some((s) => s.x === x && s.y === y);
-  const hitObs = obstacles.some((o) => o.x === x && o.y === y);
-  return hitSnake || hitObs;
+  lastStepTime = performance.now();
 }
 
 function spawnApple() {
-  let pos;
+  let x, y, occupied;
   do {
-    pos = randomCell();
-  } while (isOccupied(pos.x, pos.y));
-  apple = pos;
+    x = Math.floor(Math.random() * GRID);
+    y = Math.floor(Math.random() * GRID);
+    occupied =
+      state.snake.some((s) => s.x === x && s.y === y) ||
+      state.obstacles.some((o) => o.x === x && o.y === y);
+  } while (occupied);
+  state.apple = { x, y };
 }
 
-function update() {
-  if (isGameOver) return;
+function stepLogic() {
+  if (state.isGameOver) return;
 
   dir = nextDir;
+  state.prevSnake = state.snake.map((s) => ({ ...s }));
 
-  // Tính tọa độ đầu mới & cho phép đi xuyên tường (wrap-around)
   const head = {
-    x: (snake[0].x + dir.x + GRID) % GRID,
-    y: (snake[0].y + dir.y + GRID) % GRID,
+    x: (state.snake[0].x + dir.x + GRID) % GRID,
+    y: (state.snake[0].y + dir.y + GRID) % GRID,
   };
 
-  // Kiểm tra thua: đụng chính thân/đuôi mình HOẶC đụng vật cản
-  const hitSelf = snake.some((part) => part.x === head.x && part.y === head.y);
-  const hitObstacle = mode === "obstacles" && obstacles.some((obs) => obs.x === head.x && obs.y === head.y);
+  const hitSelf = state.snake.some((s) => s.x === head.x && s.y === head.y);
+  const hitObs = mode === "obstacles" && state.obstacles.some((o) => o.x === head.x && o.y === head.y);
 
-  if (hitSelf || hitObstacle) {
-    isGameOver = true;
-    drawGame(ctx, TILE, snake, apple, obstacles, isGameOver);
-    clearInterval(loopTimer);
+  if (hitSelf || hitObs) {
+    state.isGameOver = true;
     return;
   }
 
-  snake.unshift(head);
+  state.snake.unshift(head);
 
-  // Kiểm tra ăn táo
-  if (head.x === apple.x && head.y === apple.y) {
+  if (head.x === state.apple.x && head.y === state.apple.y) {
     score++;
     counterEl.textContent = `Score: ${score}`;
+    state.prevSnake.push({ ...state.prevSnake[state.prevSnake.length - 1] });
     spawnApple();
   } else {
-    snake.pop(); // Không ăn táo thì cắt đuôi để giữ nguyên độ dài
+    state.snake.pop();
   }
-
-  drawGame(ctx, TILE, snake, apple, obstacles, isGameOver);
 }
 
-// Điều khiển bằng phím mũi tên hoặc WASD
+function gameLoop(timestamp) {
+  const elapsed = timestamp - lastStepTime;
+
+  if (elapsed >= STEP_MS && !state.isGameOver) {
+    stepLogic();
+    lastStepTime = timestamp;
+  }
+
+  const progress = state.isGameOver ? 1 : Math.min((timestamp - lastStepTime) / STEP_MS, 1);
+
+  renderFrame(ctx, TILE, GRID, state, progress);
+  requestAnimationFrame(gameLoop);
+}
+
 window.addEventListener("keydown", (e) => {
   const key = e.key.toLowerCase();
   if ((key === "arrowup" || key === "w") && dir.y === 0) nextDir = { x: 0, y: -1 };
   if ((key === "arrowdown" || key === "s") && dir.y === 0) nextDir = { x: 0, y: 1 };
   if ((key === "arrowleft" || key === "a") && dir.x === 0) nextDir = { x: -1, y: 0 };
   if ((key === "arrowright" || key === "d") && dir.x === 0) nextDir = { x: 1, y: 0 };
+  if (key === " " && state.isGameOver) startGame(mode);
 });
 
-// Gắn sự kiện cho 2 nút chọn chế độ
-document.getElementById("btn-classic").addEventListener("click", () => startGame("classic"));
-document.getElementById("btn-obstacles").addEventListener("click", () => startGame("obstacles"));
+btnClassic.addEventListener("click", () => startGame("classic"));
+btnObstacles.addEventListener("click", () => startGame("obstacles"));
 
-// Mặc định vào game ở chế độ 1
 startGame("classic");
+requestAnimationFrame(gameLoop);
