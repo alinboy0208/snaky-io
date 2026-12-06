@@ -9,7 +9,13 @@ const btnObstacles = document.getElementById("btn-obstacles");
 
 const TILE = 20;
 const GRID = canvas.width / TILE;
-const STEP_MS = 110;
+
+// Cấu hình tốc độ tăng dần
+const INITIAL_STEP_MS = 150; // Tốc độ ban đầu (chậm hơn mức 110ms cũ)
+const MIN_STEP_MS = 55;      // Tốc độ tối đa (càng nhỏ rắn chạy càng nhanh)
+const SPEED_INCREMENT = 4;   // Giảm 4ms mỗi khi ăn 1 quả táo
+
+let stepMs = INITIAL_STEP_MS;
 
 let state = {
   snake: [],
@@ -24,6 +30,12 @@ let nextDir = { x: 1, y: 0 };
 let score = 0;
 let mode = "classic";
 let lastStepTime = 0;
+
+function updateCounterUI() {
+  // Hiển thị thêm hệ số tốc độ (ví dụ: Score: 5 • Speed: 1.2x)
+  const speedMultiplier = (INITIAL_STEP_MS / stepMs).toFixed(1);
+  counterEl.textContent = `Score: ${score}  •  Speed: ${speedMultiplier}x`;
+}
 
 function startGame(selectedMode) {
   mode = selectedMode;
@@ -47,7 +59,8 @@ function startGame(selectedMode) {
   dir = { x: 1, y: 0 };
   nextDir = { x: 1, y: 0 };
   score = 0;
-  counterEl.textContent = "Score: 0";
+  stepMs = INITIAL_STEP_MS; // Reset tốc độ về chậm như ban đầu khi chơi lại
+  updateCounterUI();
   spawnApple();
   lastStepTime = performance.now();
 }
@@ -87,7 +100,10 @@ function stepLogic() {
 
   if (head.x === state.apple.x && head.y === state.apple.y) {
     score++;
-    counterEl.textContent = `Score: ${score}`;
+    // Giảm thời gian mỗi bước để rắn tăng tốc, nhưng không thấp hơn MIN_STEP_MS
+    stepMs = Math.max(MIN_STEP_MS, INITIAL_STEP_MS - score * SPEED_INCREMENT);
+    updateCounterUI();
+
     state.prevSnake.push({ ...state.prevSnake[state.prevSnake.length - 1] });
     spawnApple();
   } else {
@@ -98,12 +114,12 @@ function stepLogic() {
 function gameLoop(timestamp) {
   const elapsed = timestamp - lastStepTime;
 
-  if (elapsed >= STEP_MS && !state.isGameOver) {
+  if (elapsed >= stepMs && !state.isGameOver) {
     stepLogic();
     lastStepTime = timestamp;
   }
 
-  const progress = state.isGameOver ? 1 : Math.min((timestamp - lastStepTime) / STEP_MS, 1);
+  const progress = state.isGameOver ? 1 : Math.min((timestamp - lastStepTime) / stepMs, 1);
 
   renderFrame(ctx, TILE, GRID, state, progress);
   requestAnimationFrame(gameLoop);
